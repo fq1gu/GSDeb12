@@ -37,20 +37,12 @@ def verify_manifest():
   h,n=line.split('  ',1)
   require(re.fullmatch('[a-f0-9]{64}',h) and ROOT in Path(n).resolve().parents and Path(n).is_file(),'Check file / Проверьте файл '+n)
  w.kit.verify()
-INF=['MTK-Preloader/usbvcom.inf','MTK-BROM/usbvcom_brom.inf','Google/usb_driver/android_winusb.inf']
-sys32=Path(os.environ['SystemRoot'])/'System32'
+import usb_drivers as usb
+sys32=usb.SYS
 def missing():
  result=sp.run([str(sys32/'pnputil.exe'),'/enum-drivers'],capture_output=True,timeout=60,check=True)
- names=set(re.findall(rb'[a-z0-9_.-]+\.inf\b',result.stdout.lower().replace(b'\0',b'')))
- return [x for x in INF if Path(x).name.encode() not in names]
-def drivers():
- todo=missing()
- if not todo:return
- print(tr('Не найдены пакеты драйверов','Missing driver packages'),todo)
- require(input(tr('Установить через Windows с правами администратора? Введите YES > ','Install with Windows administrator rights? Type YES > ')).strip()=='YES','Cancelled')
- verify_manifest()
- for n in todo:
-  p=Path('02-USB')/n
+ return usb.missing_in(result.stdout,sys32/'DriverStore/FileRepository')
+def install_driver(p):
   # Only the Windows driver utility is elevated. Windows enforces package signing.
   env=dict(os.environ,GS_INF=str(p.resolve()))
   cmd="""$ErrorActionPreference='Stop'
@@ -58,7 +50,27 @@ def drivers():
   $p=Start-Process -FilePath "$env:SystemRoot\\System32\\pnputil.exe" -Verb RunAs -ArgumentList $arg -PassThru -Wait -WindowStyle Hidden
   exit $p.ExitCode"""
   rc=sp.run([str(sys32/'WindowsPowerShell/v1.0/powershell.exe'),'-NoProfile','-NonInteractive','-Command',cmd],env=env).returncode
-  require(rc==0,'Driver setup exit '+str(rc)+' '+n)
+  require(rc==0,'Driver setup exit '+str(rc)+' '+p.name)
+def drivers():
+ todo=missing()
+ if not todo:return
+ print(tr('Не найдены пакеты драйверов','Missing driver packages'),todo)
+ local=ROOT/'02-USB'/'mtk.cab'
+ if usb.DRIVER in todo:
+  print(tr('MediaTek из каталога Microsoft. Проверка SHA-256.','MediaTek from Microsoft Update. SHA-256 verified before use.'))
+  print(local if local.is_file() else usb.URL)
+ require(input(tr('Подготовить драйверы и установить через Windows? Введите YES > ','Prepare drivers and install through Windows? Type YES > ')).strip()=='YES','Cancelled')
+ verify_manifest()
+ with tempfile.TemporaryDirectory(prefix='GS700-') as tmp:
+  for n in todo:
+   if n==usb.DRIVER:
+    try:p=usb.prepare(Path(tmp),local)
+    except Exception as e:
+     print(tr('Проверьте интернет или сохраните CAB по адресу выше в 02-USB/mtk.cab и повторите пункт 5.','Check your connection or save the CAB from the URL above as 02-USB/mtk.cab and retry option 5.'))
+     raise
+   elif n==usb.GOOGLE:p=ROOT/'02-USB'/n
+   else:raise ValueError(n)
+   install_driver(p)
  require(not missing(),'Check drivers / Проверьте драйверы')
 def run():
  global en
