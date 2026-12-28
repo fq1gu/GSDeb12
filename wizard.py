@@ -1,7 +1,7 @@
 """GS700 Windows wizard. No writes in diagnostic mode."""
 import os,sys,subprocess as sp,time,re,hashlib,shutil,ctypes,datetime,xml.etree.ElementTree as ET
 from pathlib import Path
-VERSION='2.0.7'
+VERSION='2.0.8'
 ROOT=Path(__file__).resolve().parent
 os.chdir(ROOT)
 sys.path[:0]=[str(ROOT/'01-Check'),str(ROOT/'05-microSD'),str(ROOT/'USB')]
