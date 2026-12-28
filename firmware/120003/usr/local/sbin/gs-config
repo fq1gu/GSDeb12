@@ -1,0 +1,200 @@
+#!/usr/bin/python3 -I
+import os,sys,json,subprocess,pwd,hashlib,hmac,secrets,ipaddress,time,signal,re,grp
+from pathlib import Path
+os.umask(0o077)
+if os.getuid()!=0:sys.exit(1)
+folder=Path('/etc/gs700')
+pin=folder/'screen-pin'
+remote=folder/'remote-on'
+key=folder/'remote-ed25519'
+pid=Path('/run/gs-remote.pid')
+policy=Path('/etc/sudoers.d/99-alpine-nopasswd')
+legacy=policy.with_name('alpine')
+secret=folder/'admin-code'
+full='alpine ALL=(ALL:ALL) NOPASSWD: ALL\n'
+limited='alpine ALL=(root) NOPASSWD: '+', '.join(['/usr/local/sbin/gs-config '+v for v in ('status','verify','apply')]+['/usr/local/bin/gs-timeout *'])+'\n'
+def unrestricted():
+ return any(p.exists() and p.read_text()==full for p in (policy,legacy))
+def change_access(enable,code):
+ if enable==unrestricted():return
+ if any(p.exists() and p.read_text() not in (full,limited) for p in (policy,legacy)):
+  raise ValueError('Правила sudo изменены вручную. Проверьте их через USB.')
+ if enable:
+  if not secret.exists():raise ValueError('Для первого включения нужен владелец устройства.')
+  salt,expected=secret.read_text().split()
+  if not hmac.compare_digest(expected,digest(salt,code)):
+   time.sleep(2)
+   raise ValueError('Неверный пароль администратора')
+ else:
+  if not 10<=len(code)<=100 or not code.isprintable():raise ValueError('Задайте пароль администратора от 10 символов')
+  salt=secrets.token_hex(16)
+  save(secret,salt+' '+digest(salt,code))
+ tmp=policy.with_suffix('.next')
+ tmp.write_text(full if enable else limited)
+ tmp.chmod(0o440)
+ subprocess.run(['/usr/sbin/visudo','-cqf',str(tmp)],check=True)
+ tmp.replace(policy)
+ legacy.unlink(missing_ok=True)
+ if enable:secret.unlink(missing_ok=True)
+def save(p,data):
+ t=p.with_suffix('.next')
+ t.write_text(data)
+ t.replace(p)
+def digest(salt,value):
+ return hashlib.pbkdf2_hmac('sha256',value.encode(),bytes.fromhex(salt),180000).hex()
+faces=('smile','cool','angel','glasses','wink','monkey')
+profiles=folder/'profiles'
+def people():
+ result=[]
+ if profiles.is_dir():
+  for item in sorted(profiles.iterdir()):
+   try:p=pwd.getpwnam(item.name)
+   except KeyError:continue
+   face=item.read_text().strip()
+   if face in faces and p.pw_dir=='/home/'+p.pw_name and p.pw_uid>=1000:
+    result.append([p.pw_name,p.pw_gecos,face])
+ return result
+def create_person(d):
+ login=d['login'];name=d['name'].strip() or login
+ password=d['passphrase'];face=d['avatar']
+ if not unrestricted():
+  if not secret.exists():raise ValueError('Нужны права администратора.')
+  salt,expected=secret.read_text().split()
+  if not hmac.compare_digest(expected,digest(salt,d.get('admin_code',''))):
+   time.sleep(2);raise ValueError('Неверный пароль администратора.')
+ if not re.fullmatch('[a-z][a-z0-9_]{0,23}',login) or login in ('root','alpine','gsremote'):
+  raise ValueError('Логин должен начинаться с латинской буквы. Допустимы a–z, цифры и _.')
+ if not name.isprintable() or len(name)>36 or any(c in name for c in ':,=') or face not in faces:
+  raise ValueError('Проверьте имя и аватар.')
+ if not 8<=len(password)<=100 or not password.isprintable() or ':' in password:
+  raise ValueError('Нужно от 8 до 100 знаков без двоеточия.')
+ home=Path('/home')/login
+ if os.path.lexists(home) or (profiles/login).exists() or any(p.pw_name==login for p in pwd.getpwall()) or any(g.gr_name==login for g in grp.getgrall()):
+  raise ValueError('Такой логин уже занят.')
+ icon=Path('/usr/share/icons/Adwaita/48x48/legacy')/('face-'+face+'.png')
+ if not icon.is_file():raise ValueError('Не найден файл аватара.')
+ profiles.mkdir(mode=0o700,exist_ok=True)
+ subprocess.run(['/usr/sbin/useradd','-m','-U','-G','inet','-K','HOME_MODE=0700','-s','/bin/bash','-c',name,login],check=True)
+ try:
+  account=pwd.getpwnam(login)
+  with (home/'.face').open('xb') as f:
+   f.write(icon.read_bytes());os.fchown(f.fileno(),account.pw_uid,account.pw_gid)
+  save(profiles/login,face)
+  subprocess.run(['/usr/sbin/chpasswd'],input=(login+':'+password+'\n').encode(),check=True)
+ except Exception:
+  (profiles/login).unlink(missing_ok=True)
+  subprocess.run(['/usr/sbin/userdel','-r',login])
+  raise
+def login_session(data):
+ import PAM,tempfile
+ login=data['login']; password=data['passphrase']
+ if login not in [row[0] for row in people()] or not re.fullmatch('[a-z][a-z0-9_]{0,23}',login):raise ValueError('Нет такого профиля.')
+ account=pwd.getpwnam(login)
+ if account.pw_uid in (0,25002) or not password or len(password)>100 or not password.isprintable():raise ValueError('Проверьте пароль.')
+ def conversation(auth,queries,extra):
+  return [(password if kind==PAM.PAM_PROMPT_ECHO_OFF else login if kind==PAM.PAM_PROMPT_ECHO_ON else '',0) for msg,kind in queries]
+ auth=PAM.pam()
+ auth.start('gs700')
+ auth.set_item(PAM.PAM_USER,login)
+ auth.set_item(PAM.PAM_CONV,conversation)
+ try:auth.authenticate();auth.acct_mgmt()
+ except PAM.error:raise ValueError('Ошибка входа. Проверьте пароль.')
+ if data['action']=='resume':return
+ display=data['display'];token=data['token']
+ if not re.fullmatch(':[2-4][0-9]',display) or not re.fullmatch('[a-f0-9]{32}',token):raise ValueError('Не удалось создать экран.')
+ os.initgroups(login,account.pw_gid)
+ os.setgid(account.pw_gid);os.setuid(account.pw_uid)
+ os.chdir(account.pw_dir)
+ runtime=tempfile.mkdtemp(prefix='gs-member-',dir='/tmp')
+ env=dict(HOME=account.pw_dir,USER=login,LOGNAME=login,LANG='ru_RU.UTF-8',LANGUAGE='ru:en',DISPLAY=display,
+          XDG_RUNTIME_DIR=runtime,XAUTHORITY=runtime+'/auth',XDG_CURRENT_DESKTOP='XFCE',XDG_MENU_PREFIX='xfce-',
+          XDG_SESSION_DESKTOP='xfce',PATH='/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin',SHELL='/bin/bash')
+ Path(env['XAUTHORITY']).touch(mode=0o600)
+ subprocess.run(['/usr/bin/xauth','-q'],input=('add '+display+' . '+token+'\n').encode(),env=env,check=True)
+ os.execve('/usr/bin/dbus-run-session',['dbus-run-session','--','/usr/local/bin/gs-member'],env)
+def addr():
+ result=json.loads(subprocess.check_output(['/sbin/ip','-j','-4','addr','show','wlan0']))
+ for item in result[0]['addr_info']:
+  a=ipaddress.ip_address(item['local'])
+  if any(a in ipaddress.ip_network(n) for n in ('10.0.0.0/8','192.168.0.0/16','172.16.0.0/12')):return str(a)
+def serve():
+ import fcntl
+ with open('/run/gs-remote.lock','a') as lock:
+  fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+  proc=None;bound=None
+  while remote.exists():
+   try:ip=addr()
+   except (OSError,ValueError,IndexError,subprocess.CalledProcessError):ip=None
+   if proc and (ip!=bound or proc.poll() is not None):
+    if proc.poll() is None:proc.terminate();proc.wait()
+    proc=None
+   if ip and not proc:
+    proc=subprocess.Popen(['/usr/sbin/dropbear','-F','-E','-w','-j','-k','-G','gsremote','-T','3','-I','600','-r',str(key),'-p',ip+':2222','-P',str(pid)])
+    bound=ip
+   for _ in range(10):
+    if not remote.exists():break
+    time.sleep(.5)
+  if proc and proc.poll() is None:proc.terminate();proc.wait()
+def start():
+ subprocess.Popen(['/usr/local/sbin/gs-config','serve'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=open('/run/gs-remote.log','ab'),start_new_session=True)
+def apply(d):
+ import zoneinfo
+ zone=d.get('zone')
+ if zone and zone not in zoneinfo.available_timezones():raise ValueError('Неизвестный часовой пояс')
+ password=d.get('password','')
+ code=d.get('pin','')
+ if code and not (code.isascii() and code.isdigit() and 6<=len(code)<=12):raise ValueError('PIN должен содержать 6–12 цифр')
+ if password and (len(password)<12 or len(password)>100 or not password.isprintable() or ':' in password):raise ValueError('Для SSH нужно 12–100 символов без двоеточия')
+ if d['ssh'] and not remote.exists() and not password:raise ValueError('Задайте пароль SSH')
+ if 'root' in d:
+  if type(d['root']) is not bool:raise ValueError('Ошибка выбора прав')
+  change_access(d['root'],d.get('admin_code',''))
+ if zone and zone!=Path('/etc/timezone').read_text().strip():
+  local=Path('/etc/localtime.new')
+  local.unlink(missing_ok=True)
+  local.symlink_to('/usr/share/zoneinfo/'+zone)
+  local.replace('/etc/localtime')
+  save(Path('/etc/timezone'),zone+'\n')
+  Path('/etc/timezone').chmod(0o644)
+ if d['ssh'] and password:
+  if not Path('/usr/sbin/dropbear').exists():raise ValueError('Dropbear не установлен')
+  try:account=pwd.getpwnam('gsremote')
+  except KeyError:
+   subprocess.run(['useradd','-m','-U','-G','inet','-s','/bin/bash','gsremote'],check=True)
+   account=pwd.getpwnam('gsremote')
+  if account.pw_uid==0 or account.pw_dir!='/home/gsremote':raise ValueError('Конфликт имени учётной записи')
+  subprocess.run(['chpasswd'],input=('gsremote:'+password+'\n').encode(),check=True)
+  if not key.exists():subprocess.run(['dropbearkey','-t','ed25519','-f',str(key)],stdout=subprocess.DEVNULL,check=True)
+ if d['ssh'] and not remote.exists():save(remote,'1');start()
+ if not d['ssh'] and remote.exists():
+  remote.unlink()
+  subprocess.run(['usermod','-L','gsremote'],check=True)
+ if code:
+  salt=secrets.token_hex(16)
+  save(pin,salt+' '+digest(salt,code))
+ elif d.get('remove_pin'):pin.unlink(missing_ok=True)
+ flag=Path('/run/gs-pin-enabled')
+ if pin.exists():flag.touch()
+ else:flag.unlink(missing_ok=True)
+if __name__=='__main__':
+ cmd=sys.argv[1]
+ if cmd=='serve':serve()
+ elif cmd=='boot':
+  if pin.exists():Path('/run/gs-pin-enabled').touch()
+  if remote.exists():start()
+ elif cmd=='status':
+  try:ip=addr()
+  except Exception:ip=None
+  print(json.dumps(dict(pin=pin.exists(),ssh=remote.exists(),ip=ip,root=unrestricted(),people=people())))
+ elif cmd=='verify':
+  salt,expected=pin.read_text().split()
+  sys.exit(0 if hmac.compare_digest(expected,digest(salt,sys.stdin.readline().strip())) else 1)
+ elif cmd=='apply':
+  try:
+   data=json.load(sys.stdin)
+   if data.get('action')=='create-person':create_person(data)
+   elif data.get('action') in ('session','resume'):login_session(data)
+   else:apply(data)
+  except ValueError as e:print(e);sys.exit(2)
+  except Exception:print('Не удалось применить настройки. Проверьте учётную запись и доступ к системе.');sys.exit(1)
+ else:sys.exit(1)

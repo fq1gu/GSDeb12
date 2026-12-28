@@ -1,0 +1,46 @@
+#!/usr/bin/python3
+import socket,subprocess,sys
+from ctypes import CDLL,c_void_p,CFUNCTYPE
+gtk=CDLL('libgtk-3.so.0')
+def f(name,*args):
+ fn=getattr(gtk,name);fn.restype=c_void_p
+ return c_void_p(fn(*(s.encode() if isinstance(s,str) else s for s in args)))
+keep=[]
+def bind(obj,signal,cb):
+ func=CFUNCTYPE(None,c_void_p,c_void_p)(lambda *_:cb())
+ keep.append(func)
+ f('g_signal_connect_data',obj,signal,func,None,None,0)
+f('gtk_init',None,None)
+win=f('gtk_window_new',0)
+f('gtk_window_set_title',win,'Питание GS700')
+f('gtk_window_set_position',win,1)
+f('gtk_container_set_border_width',win,16)
+box=f('gtk_box_new',1,9)
+f('gtk_container_add',win,box)
+label=f('gtk_label_new','Сохрани документы перед выходом.')
+f('gtk_container_add',box,label)
+def quit():f('gtk_main_quit')
+def send(action):
+ with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as s:
+  s.sendto(action.encode(),'/run/gs-host/gs-power.sock')
+def choose(action):
+ try:
+  try:subprocess.run(['/usr/local/bin/gs-chime','off'],timeout=6)
+  except (OSError,subprocess.TimeoutExpired):pass
+  send(action)
+  from pathlib import Path
+  (Path.home()/'.run/debian-power').touch()
+  subprocess.Popen(['xfce4-session-logout','--logout'])
+  quit()
+ except OSError as err:f('gtk_label_set_text',label,str(err))
+def button(title,cb):
+ b=f('gtk_button_new_with_label',title)
+ f('gtk_widget_set_size_request',b,340,60)
+ f('gtk_container_add',box,b);bind(b,'clicked',cb)
+button('Выключить планшет',lambda:choose('off'))
+button('Перезагрузить Linux',lambda:choose('restart'))
+button('Перейти в TWRP',lambda:choose('recovery'))
+button('Отмена',quit)
+bind(win,'destroy',quit)
+f('gtk_widget_show_all',win)
+f('gtk_main')

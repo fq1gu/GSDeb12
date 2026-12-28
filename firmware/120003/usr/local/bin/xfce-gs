@@ -1,0 +1,20 @@
+#!/bin/bash
+set -eu
+export HOME=/home/alpine USER=alpine LOGNAME=alpine
+export DISPLAY=:8 XAUTHORITY="$HOME/.Xauthority" XDG_RUNTIME_DIR=/run/user/25002
+export XDG_MENU_PREFIX=xfce- XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
+export LANG=ru_RU.UTF-8 LANGUAGE=ru:en
+cd "$HOME"
+umask 077
+touch "$XAUTHORITY"
+xauth add :8 . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' ')"
+Xtigervnc :8 -noreset -geometry 1024x600 -depth 24 -auth "$XAUTHORITY" -nolisten tcp -rfbport -1 -rfbunixpath "$HOME/.run/fb" -rfbunixmode 0600 -SecurityTypes None -localhost -AlwaysShared -extension GLX &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true' EXIT
+sleep 3
+kill -0 "$pid"
+touch "$XDG_RUNTIME_DIR/x-ready"
+dbus-run-session -- /bin/sh -c '
+ dbus-update-activation-environment DISPLAY XAUTHORITY HOME XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP || true
+ exec xfce4-session
+'

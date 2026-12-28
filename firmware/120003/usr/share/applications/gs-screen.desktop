@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Поворот экрана
+Icon=video-display
+Exec=/usr/local/bin/gs-rotation
+Categories=Settings;HardwareSettings;
+Terminal=false

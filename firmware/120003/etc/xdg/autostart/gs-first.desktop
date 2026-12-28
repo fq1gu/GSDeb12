@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Настройка GS700
+Exec=/usr/local/bin/gs-welcome --first
+Terminal=false

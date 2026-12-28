@@ -1,0 +1,88 @@
+#!/usr/bin/python3 -I
+import sys,os,subprocess
+from pathlib import Path
+p=Path.home()/'.config'/'gs-volume'
+try:v=int(p.read_text())
+except (ValueError,OSError):v=45
+def save(value):
+ path=p.with_suffix('.'+str(os.getpid()))
+ with path.open('x') as out:out.write(str(value))
+ path.replace(p)
+if sys.argv[1:]==['--keys']:
+ import gi
+ gi.require_version('Gtk','3.0')
+ from gi.repository import Gtk,GLib,Gdk
+ win=Gtk.Window(type=Gtk.WindowType.POPUP)
+ win.set_accept_focus(False)
+ win.set_keep_above(True)
+ win.set_border_width(14)
+ box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+ win.add(box)
+ label=Gtk.Label()
+ bar=Gtk.ProgressBar()
+ bar.set_size_request(260,14)
+ box.add(label);box.add(bar)
+ timer=0
+ def hide():
+  global timer
+  win.hide();timer=0
+  return False
+ def change(_,condition):
+  global timer
+  data=os.read(0,128)
+  if not data:Gtk.main_quit();return False
+  try:v=int(p.read_text())
+  except (OSError,ValueError):v=45
+  for key in data:v=max(0,min(100,v+(5 if key==43 else -5)))
+  save(v)
+  if not Path('/run/gs-dark').exists():
+   label.set_markup('<span size="large" weight="bold">Громкость  '+str(v)+' %</span>')
+   bar.set_fraction(v/100)
+   win.show_all()
+   win.move((Gdk.Screen.get_default().get_width()-win.get_size()[0])//2,40)
+   win.get_window().raise_()
+   if timer:GLib.source_remove(timer)
+   timer=GLib.timeout_add(1250,hide)
+  return True
+ GLib.io_add_watch(0,GLib.IO_IN|GLib.IO_HUP,change)
+ Gtk.main()
+ sys.exit()
+if sys.argv[1:]==['--gui']:
+ import gi
+ gi.require_version('Gtk','3.0')
+ from gi.repository import Gtk,GLib
+ win=Gtk.Window(title='Громкость GS700')
+ win.set_border_width(18)
+ win.set_default_size(420,170)
+ box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12)
+ win.add(box)
+ slider=Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL,0,100,1)
+ slider.set_value(v)
+ slider.set_digits(0)
+ slider.set_size_request(-1,66)
+ slider.connect('value-changed',lambda w:save(round(w.get_value())))
+ box.pack_start(slider,True,True,0)
+ controls=Gtk.Box(spacing=8)
+ for label,step in [('Тише',-5),('Без звука',0),('Громче',5)]:
+  b=Gtk.Button(label=label)
+  b.set_size_request(112,54)
+  b.connect('clicked',lambda _,n=step:slider.set_value(slider.get_value()+n if n else 0))
+  controls.pack_start(b,True,True,0)
+ box.pack_start(controls,True,True,0)
+ def tick():
+  try:target=int(p.read_text())
+  except (ValueError,OSError):return True
+  if slider.get_value()!=target:slider.set_value(target)
+  return True
+ GLib.timeout_add(450,tick)
+ win.connect('destroy',Gtk.main_quit)
+ win.show_all()
+ Gtk.main()
+ sys.exit()
+if len(sys.argv)>1:
+ arg=sys.argv[1]
+ v=max(0,min(100,v+5 if arg=='+' else v-5 if arg=='-' else int(arg)))
+ save(v)
+ if os.getenv('DISPLAY') and Path('/usr/bin/notify-send').exists():
+  subprocess.run(['notify-send','-t','900','Громкость',f'{v}%'],check=False)
+print(v)

@@ -1,0 +1,192 @@
+#!/usr/bin/python3 -I
+import asyncio,os,sys,fcntl,secrets,logging
+from pathlib import Path
+sys.path.insert(0,'/opt/gs-bt')
+from bumble import hci,pairing,core
+from bumble.device import Peer
+from bumble.device import Device,DeviceConfiguration
+from bumble.host import Host
+from bumble.keys import JsonKeyStore
+ui=None
+class Panel:
+ def __init__(self):
+  import gi
+  gi.require_version('Gtk','3.0')
+  from gi.repository import Gtk
+  self.Gtk=Gtk
+  self.w=Gtk.Window(title='Bluetooth GS700')
+  self.w.set_default_size(620,450)
+  self.w.set_border_width(12)
+  self.w.connect('delete-event',self.close)
+  self.box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+  self.w.add(self.box)
+  self.status=Gtk.Label(label='Поиск устройств Bluetooth…')
+  self.box.pack_start(self.status,False,False,0)
+  self.list=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+  scroll=Gtk.ScrolledWindow()
+  scroll.add(self.list)
+  self.box.pack_start(scroll,True,True,0)
+  self.actions=Gtk.Box(spacing=8)
+  self.box.pack_start(self.actions,False,False,0)
+  self.busy=False
+  self.rows=[]
+  self.done=None
+  self.w.show_all()
+ def close(self,*_):
+  self.task.cancel()
+  return True
+ async def pump(self):
+  while True:
+   while self.Gtk.events_pending():self.Gtk.main_iteration_do(False)
+   await asyncio.sleep(.025)
+ def choose(self,value):
+  if self.done and not self.done.done():self.done.set_result(value)
+ def button(self,box,title,action):
+  b=self.Gtk.Button(label=title)
+  b.set_size_request(-1,52)
+  b.connect('clicked',lambda *_:action())
+  box.pack_start(b,box==self.actions,True,0)
+  b.show()
+  return b
+ def add(self,n,kind,addr,rssi,name):
+  text=f'{name or "Без имени"}   ·   {kind}   ·   {addr}   ·   {rssi} dBm'
+  b=self.button(self.list,text,lambda:self.choose(str(n)))
+  b.set_sensitive(False)
+  self.rows.append(b)
+ async def ask(self,text):
+  self.done=asyncio.get_running_loop().create_future()
+  self.status.set_text(text)
+  picking=text.startswith('Номер')
+  if picking:self.status.set_text('Выберите устройство для подключения')
+  for row in self.rows:row.set_sensitive(picking)
+  if '[1' in text:self.button(self.actions,'Да',lambda:self.choose('1'))
+  if text.startswith(('PIN','Код устройства')):
+   e=self.Gtk.Entry()
+   self.actions.pack_start(e,True,True,0)
+   e.show()
+   self.button(self.actions,'ОК',lambda:self.choose(e.get_text()))
+  self.button(self.actions,'Закрыть' if picking or 'Enter для' in text else 'Пропустить',lambda:self.choose(''))
+  answer=await self.done
+  for row in self.rows:row.set_sensitive(False)
+  for widget in self.actions.get_children():widget.destroy()
+  self.status.set_text('Подключение…')
+  return answer
+class LegacyHost(Host):
+ def supports_command(self,op):
+  if op==hci.HCI_READ_LOCAL_EXTENDED_FEATURES_COMMAND:return False
+  return super().supports_command(op)
+async def ask(text):
+ if ui:return await ui.ask(text)
+ return (await asyncio.to_thread(input,text+' ')).strip()
+class Confirm(pairing.PairingDelegate):
+ async def accept(self):return await self.confirm()
+ async def confirm(self,auto=False):
+  return await ask('Подтвердить сопряжение? [1 — да]')=='1'
+ async def compare_numbers(self,number,digits):
+  return await ask(f'Код {number:0{digits}d} совпадает? [1 — да]')=='1'
+ async def get_number(self):
+  n=await ask('Код устройства')
+  return int(n) if n.isdecimal() and len(n)<=6 else None
+ async def display_number(self,number,digits):
+  text=f'Введите на устройстве {number:0{digits}d}'
+  if ui:ui.status.set_text(text)
+  else:print(text,flush=True)
+ async def get_string(self,max_length):
+  code=await ask('PIN устройства')
+  return code if 0<len(code)<=max_length else None
+async def interact(device,items):
+ n=await ask('Номер устройства для подключения или Enter для выхода')
+ if not n.isdecimal() or not 1<=int(n)<=len(items):return
+ kind,addr=items[int(n)-1]
+ delegate=Confirm(Confirm.DISPLAY_OUTPUT_AND_KEYBOARD_INPUT)
+ device.pairing_config_factory=lambda _:pairing.PairingConfig(delegate=delegate,bonding=True)
+ if not ui:print('Подключение',kind,addr)
+ link=await device.connect(addr,transport=core.PhysicalTransport.LE if kind=='LE' else core.PhysicalTransport.BR_EDR,timeout=15)
+ try:
+  if await ask('Сохранить сопряжение? [1 — да, Enter — пропустить]')=='1':
+   if kind=='LE':await link.pair()
+   else:
+    await link.authenticate()
+    await link.encrypt()
+   print('Шифрование соединения',bool(link.encryption))
+  info='Соединение зашифровано' if link.encryption else 'Соединение без шифрования'
+  if kind=='LE':
+   peer=Peer(link)
+   services=await peer.discover_services()
+   info+=f' · Служб GATT {len(services)}'
+   if not ui:
+    for service in services:print(service.uuid)
+  await ask(info+' · Enter для отключения')
+ finally:
+  await link.disconnect()
+from bumble.transport.common import ParserSource
+class Port(ParserSource):
+ def __init__(self):
+  super().__init__()
+  self.fd=os.open('/dev/stpbt',os.O_RDWR|os.O_NONBLOCK)
+  fcntl.flock(self.fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+  asyncio.get_running_loop().add_reader(self.fd,self.read)
+ def read(self):
+  try:
+   data=os.read(self.fd,4096)
+   if data:self.parser.feed_data(data)
+  except BlockingIOError:pass
+ def on_packet(self,b):
+  if os.write(self.fd,b)!=len(b):raise OSError('HCI short write')
+ def close(self):
+  asyncio.get_running_loop().remove_reader(self.fd)
+  os.close(self.fd)
+async def main():
+ os.umask(0o077)
+ folder=Path.home()/'.config'/'gs-bt'
+ folder.mkdir(mode=0o700,parents=True,exist_ok=True)
+ identity=folder/'identity'
+ if not identity.exists():identity.write_text(str(hci.Address.generate_static_address())+' '+secrets.token_hex(16))
+ addr,irk=identity.read_text().split()
+ config=DeviceConfiguration(name='GS700',address=hci.Address(addr),irk=bytes.fromhex(irk),classic_enabled=True,classic_sc_enabled=False,classic_accept_any=False,connectable=False,discoverable=False,keystore='Json:'+str(folder/'keys.json'))
+ port=Port()
+ try:
+  device=Device(config=config,host=LegacyHost(controller_source=port,controller_sink=port))
+  device.keystore=JsonKeyStore(filename=str(folder/'keys.json'))
+  await asyncio.wait_for(device.power_on(),14)
+  print('HCI OK',flush=True)
+  seen=[]
+  def found(kind,addr,data,rssi):
+   if (kind,addr) in seen:return
+   seen.append((kind,addr))
+   if '--test' not in sys.argv:
+    name=data.get(9) or data.get(8) or ''
+    safe=''.join(c for c in str(name) if c.isprintable())[:30]
+    if ui:ui.add(len(seen),kind,str(addr),rssi,safe)
+    else:print(len(seen),kind,str(addr),rssi,safe,flush=True)
+  device.on('advertisement',lambda a:found('LE',a.address,a.data,a.rssi))
+  device.on('inquiry_result',lambda a,c,d,r:found('BR',a,d,r))
+  await device.start_scanning(active=False)
+  await asyncio.sleep(5)
+  await device.stop_scanning()
+  print('BLE',len(seen),flush=True)
+  await device.start_discovery(auto_restart=False)
+  await asyncio.sleep(6)
+  await device.stop_discovery()
+  print('BR/EDR',sum(k=='BR' for k,a in seen),flush=True)
+  if seen and ('--menu' in sys.argv or ui):await interact(device,seen)
+  elif ui:await ask('Ничего не найдено · Enter для выхода')
+  await device.power_off()
+ finally:port.close()
+async def run():
+ global ui
+ if '--gui' in sys.argv:
+  ui=Panel()
+  ui.task=asyncio.current_task()
+  asyncio.create_task(ui.pump())
+ try:await main()
+ except asyncio.CancelledError:pass
+ except Exception as e:
+  if not ui:raise
+  await ask('Ошибка Bluetooth · '+str(e)[:70]+' · Enter для выхода')
+try:asyncio.run(run())
+except KeyboardInterrupt:pass
+except Exception as exc:
+ if '--test' in sys.argv:raise
+ print('Bluetooth:',type(exc).__name__,exc)
+ if '--menu' in sys.argv:input('Enter для выхода ')

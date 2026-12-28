@@ -1,0 +1,284 @@
+{
+  "etc/gs-screen-timeout": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "95cf32708a31caa478a0e9141103ac567d85e5186e697e7e0c81f75589999e31",
+    "uid": 0
+  },
+  "etc/gsdeb/build": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "362f7e752346967eacc3d614085546c8100fb3658ca5b5d757ae7bb6388aef77",
+    "uid": 0
+  },
+  "etc/gsdeb/ota.pub": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "9f1b6dd2263d05303a459fadd2642c6cb5f687c4daa37497192a44d3e9e45df5",
+    "uid": 0
+  },
+  "etc/xdg/autostart/gs-first.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "e235e2dadd310ec4aec2b035af3cdbad3236958923b7389a2dae5b935454692d",
+    "uid": 0
+  },
+  "opt/gs-hal/board_probe.py": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "d7d254d9c2b5446eab6ec695a71c2b4d117c1f313472492d6165f64ed5225faa",
+    "uid": 0
+  },
+  "opt/gs-hal/gs-ble.py": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "ed7f1bf168e43b8653ffdc24850ceb968a048001b75f666c47224e8511610bbd",
+    "uid": 0
+  },
+  "opt/gs-hal/hal-nodes.py": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "7eec95c9ee4c6cceff20b917ca354a34160c21ef1d6d164584e0a2caf85fc575",
+    "uid": 0
+  },
+  "usr/local/bin/gs-bt": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "91c8c34600986e4fb35ed826373d34033372237610b145987c16bd4ae0982212",
+    "uid": 0
+  },
+  "usr/local/bin/gs-chime": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "785834997016dfd56e229de285568a7ad5acc6dae1f8cfd03deede5ac3f73395",
+    "uid": 0
+  },
+  "usr/local/bin/gs-direct-start": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "913bb7aa76a27f9b2e45708b2bffcf76798f28c6750b5a4e043aa7db7bc13d4d",
+    "uid": 0
+  },
+  "usr/local/bin/gs-display.py": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "9d6044b700b14ad538f33b7db47492c32d8c9c4b36f8230ed6508ee483d9f06b",
+    "uid": 0
+  },
+  "usr/local/bin/gs-front": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "e60429b82a72d3f3ed4e1c0072ec4ea9828dbb77c1d2f01aff6dec5b6863dca5",
+    "uid": 0
+  },
+  "usr/local/bin/gs-keys.py": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "9998f0bc001fd7dd16d713a22e190cc466b4d7af11059dd34dce5f6e4ead6a60",
+    "uid": 0
+  },
+  "usr/local/bin/gs-login.py": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "103597e8b39fd57ad0548697c108fa614b191ace064956ec4f13fb6ef5b0235b",
+    "uid": 0
+  },
+  "usr/local/bin/gs-member": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "0bd32c9634a40d74268632cc8c6d3d35f08a899accaab1b29597953ef3916a8c",
+    "uid": 0
+  },
+  "usr/local/bin/gs-network.py": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "ffdc35c856f1173164903f7eb3ddb95445f7569503dee1beedcbfee2d98938de",
+    "uid": 0
+  },
+  "usr/local/bin/gs-panel-action": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "b8911df1488cdde5343d7b782bb3028237643b85456afbadce2e7a84ae8d6e88",
+    "uid": 0
+  },
+  "usr/local/bin/gs-pcm": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "aa39e1eaa97370899f37e8e3f2d4e7085bf3d2535ed72a3156e50a06a0c9324f",
+    "uid": 0
+  },
+  "usr/local/bin/gs-power": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "d1cacaf03f9aacd6619abaa7256a827e6fa5dc6cf8c02b95fdf830b23bda6009",
+    "uid": 0
+  },
+  "usr/local/bin/gs-pulse": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "5de679f35623697f00b9edab8e1a3c7743f3cbe2677b4c3e9c8ce7e95fb820bf",
+    "uid": 0
+  },
+  "usr/local/bin/gs-record": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "7beaec7ae7242fbb78e5af930efae1c2b70f9e67e5cc36060e77ce123012a147",
+    "uid": 0
+  },
+  "usr/local/bin/gs-rotation": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "3e856fe1d11d066bb1147ba1490cf54d24e3f4e7072055ea59509f0195ac4e6c",
+    "uid": 0
+  },
+  "usr/local/bin/gs-shell.py": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "46e1eeb44fffe322a6d4b9801cebbbf64c5d70e006110195953d8314543a652e",
+    "uid": 0
+  },
+  "usr/local/bin/gs-timeout": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "e1aca9c71dd28204fab27754ad99eb36ecdd34193149a41aeb8cb99d56336d5f",
+    "uid": 0
+  },
+  "usr/local/bin/gs-usb.py": {
+    "gid": 0,
+    "mode": "0o700",
+    "sha256": "88dd2e8f6e06128b36bdad064ac499e9b51e091aea984730999c6baf265a3db3",
+    "uid": 0
+  },
+  "usr/local/bin/gs-volume": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "dfd6293a2a09ced9fd769dd9d50a6f18bde860e496b1307ac59d4065d898baa2",
+    "uid": 0
+  },
+  "usr/local/bin/gs-welcome": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "7ad8161f675720504a413923dfe9720f331bf0d5874376582f85dfd9bcb63b0e",
+    "uid": 0
+  },
+  "usr/local/bin/gs_core.py": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "987a3d996b4cc7d74686349d186d339274af9d78701e6111775c0a289707bcd1",
+    "uid": 0
+  },
+  "usr/local/bin/gs_keys.py": {
+    "gid": 0,
+    "mode": "0o600",
+    "sha256": "3114aefa3186f26220ee04c8a5be315e4d5cca73033709aa037c21d12315fe96",
+    "uid": 0
+  },
+  "usr/local/bin/gsdeb-ota": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "f54f582eb880479a17b16d87122f0fb249ffd4f008c8bfac33863b3c47985f2c",
+    "uid": 0
+  },
+  "usr/local/bin/touch.py": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "0c713ceaa44ed018c6565e258b6c98ea419e961c9f2ecdd678ded8c9c40d22dc",
+    "uid": 0
+  },
+  "usr/local/bin/xfce-gs": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "c790773239714a89ea13ef4e4fe76b685784a4ab8ef7be4d05775542bd2eb07f",
+    "uid": 0
+  },
+  "usr/local/sbin/gs-admin": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "188fede38a90efa0a50fd9a7451aeccde91e68a308992e06dc277c71ba943f79",
+    "uid": 0
+  },
+  "usr/local/sbin/gs-config": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "f1bc4043a7f10abfe1d0018a8d02f52e28f4780d6e1b9a7a06a5839a487cd5fd",
+    "uid": 0
+  },
+  "usr/local/sbin/gs-gpu-init": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "c996995d10efdc80c7a62c3141a1642357286e2407fd922d336d8ca16db14659",
+    "uid": 0
+  },
+  "usr/local/sbin/gs-gpu-test": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "4ab61d483fe791c6d65890b5ce2ef6f654da2123403b7ffe4e232d9b3cacd683",
+    "uid": 0
+  },
+  "usr/local/sbin/gs-zram": {
+    "gid": 0,
+    "mode": "0o755",
+    "sha256": "b8421483eb0dded8643166a7f80d205d222f600b9712009c21254d04c493e33f",
+    "uid": 0
+  },
+  "usr/share/applications/gs-bt.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "3b9f08c6f77411abf32aa3c9fb7a2540657aadf1aff8c34e3478e012c7ab1a53",
+    "uid": 0
+  },
+  "usr/share/applications/gs-front.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "316183541b28101e331e601efafa75b9085404faec4e1efd3364aa10d7eba63c",
+    "uid": 0
+  },
+  "usr/share/applications/gs-rear.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "1ff87cad2904cc25f0cf951435df737c12500d192e47657998769e9fd42be824",
+    "uid": 0
+  },
+  "usr/share/applications/gs-screen.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "f7754c4cfcf86f7b756abe30a4052fb8a7d3cda5f38c39a21b10d88f22698a0e",
+    "uid": 0
+  },
+  "usr/share/applications/gs-users.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "7a5617623b138f2c48fa81f1953b3c8d3dfada1dd9f0a97c389cc056c4873ff4",
+    "uid": 0
+  },
+  "usr/share/applications/gs-volume.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "816355ace6b2831d63a2e06b4d55155d00507636047cb4ea577cf56654afd9c5",
+    "uid": 0
+  },
+  "usr/share/applications/gs-welcome.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "0fde0c2047d91a5805ddcf5676fc75434c2e64f0e74a0e30b478249ad3831b6d",
+    "uid": 0
+  },
+  "usr/share/applications/gs-wifi.desktop": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "945f0b8a1342b13303773a78b334825e75a5a9577fc0389efb9956ad99fa2f83",
+    "uid": 0
+  },
+  "usr/share/desktop-directories/gs-main.directory": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "a1625c5fe64e54e562180aed78ec0c22b873894a075f027a5b7fdc7bcca0acc2",
+    "uid": 0
+  },
+  "usr/share/desktop-directories/gs-network.directory": {
+    "gid": 0,
+    "mode": "0o644",
+    "sha256": "70ca51515c8e67cce9abc8fa56cc63c06d5ffbb93e7d840b08c558204775b1e2",
+    "uid": 0
+  }
+}

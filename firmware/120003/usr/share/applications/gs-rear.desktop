@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Задняя камера GS700
+Exec=/usr/local/bin/gs-front --rear
+Icon=camera-photo
+Categories=Graphics;Photography;
+Terminal=false

@@ -1,0 +1,67 @@
+#!/usr/bin/python3 -I
+import os,socket,sys
+path='/run/gs-pcm.sock'
+with socket.socket(socket.AF_UNIX) as s:
+ if sys.argv[1:]==['server'] and os.getuid()==0:
+  import subprocess
+  from pathlib import Path
+  os.chdir('/opt/gs-hal')
+  subprocess.run(['/usr/bin/python3','hal-nodes.py'],check=True)
+  folder=Path('/data/nvram/APCFG/APRDCL')
+  for f in [folder/'FILE_VER',folder/'Audio_ver1_Vol_custom',*folder.glob('Audio*')]:
+   if not f.stat().st_size or f.read_bytes()!=(Path('/proc/1/root')/str(f)[1:]).read_bytes():sys.exit('Calibration mismatch')
+  if Path('/proc/1/root/data/property/persist.mtk.wcn.combo.chipid').read_text().strip()!='0x8127':sys.exit('Chip mismatch')
+  os.umask(0o177)
+  s.bind(path)
+  os.chown(path,25002,25002)
+  s.listen(2)
+  mic=socket.socket(socket.AF_UNIX)
+  mic.bind('/run/gs-mic.sock')
+  os.chown('/run/gs-mic.sock',25002,25002)
+  mic.listen(1)
+  os.setgroups([])
+  os.setgid(29000)
+  os.setuid(65534)
+  import threading
+  hardware=threading.Lock()
+  def capture():
+   import struct
+   while True:
+    client,_=mic.accept()
+    with client:
+     client.setsockopt(socket.SOL_SOCKET,socket.SO_SNDTIMEO,struct.pack('ll',2,0))
+     if not hardware.acquire(blocking=False):continue
+     try:subprocess.run(['./probe','audio','init','record'],stdin=client,env={'GS_CAL_VERIFIED':'1','LD_LIBRARY_PATH':'/opt/gs-hal/lib:/system/lib'})
+     finally:hardware.release()
+  threading.Thread(target=capture,daemon=True).start()
+  while True:
+   c,_=s.accept()
+   with c:
+    c.setsockopt(socket.SOL_SOCKET,socket.SO_RCVBUF,16384)
+    env={'GS_CAL_VERIFIED':'1','LD_LIBRARY_PATH':'/opt/gs-hal/lib:/system/lib'}
+    if Path('/sys/class/switch/h2w/state').read_text().strip() in ('1','2'):env['GS_HEADSET']='1'
+    if not hardware.acquire(blocking=False):continue
+    try:r=subprocess.run(['./probe','audio','init','stdin'],stdin=c,env=env)
+    finally:hardware.release()
+    print('worker',r.returncode,flush=True)
+    try:c.sendall(b'ok' if not r.returncode else b'no')
+    except OSError:pass
+ else:
+  s.settimeout(15)
+  s.setsockopt(socket.SOL_SOCKET,socket.SO_SNDBUF,16384)
+  s.connect(path)
+  import warnings
+  with warnings.catch_warnings():
+   warnings.simplefilter('ignore',DeprecationWarning)
+   import audioop
+  from pathlib import Path
+  volume=Path.home()/'.config'/'gs-volume'
+  tail=b''
+  while data:=os.read(0,8192):
+   data=tail+data
+   tail=data[len(data)//4*4:]
+   try:v=min(100,max(0,int(volume.read_text())))
+   except (ValueError,OSError):v=45
+   s.sendall(audioop.mul(data[:len(data)//4*4],2,v/100))
+  s.shutdown(socket.SHUT_WR)
+  if s.recv(2)!=b'ok':sys.exit(1)

@@ -1,0 +1,57 @@
+#!/usr/bin/python3 -I
+"""Play short freedesktop UI effects on the GS700 PulseAudio sink."""
+import ctypes as C,sys,os,signal,warnings,subprocess,time
+from pathlib import Path
+warnings.filterwarnings('ignore',category=DeprecationWarning)
+import audioop
+events={'boot':'service-login','off':'service-logout','lock':'device-removed',
+        'unlock':'device-added','plug':'power-plug','unplug':'power-unplug',
+        'message':'message','volume':'audio-volume-change','ok':'complete',
+        'key':'onboard-key-feedback','tap':'onboard-key-feedback',
+        'error':'dialog-error','low':'dialog-warning',
+        'online':'network-connectivity-established','offline':'network-connectivity-lost'}
+def decode(event):
+    file=Path('/usr/share/sounds/freedesktop/stereo')/(events[event]+'.oga')
+    sf=C.CDLL('libsndfile.so.1')
+    class Info(C.Structure):
+        _fields_=[('frames',C.c_int64)]+[(s,C.c_int) for s in ('rate','channels','format','sections','seekable')]
+    info=Info()
+    sf.sf_open.restype=C.c_void_p
+    handle=C.c_void_p(sf.sf_open(bytes(file),16,C.byref(info)))
+    if not handle or info.channels not in (1,2):raise ValueError(event)
+    frames=min(info.frames,info.rate*2)
+    buf=(C.c_short*(frames*info.channels))()
+    sf.sf_readf_short.argtypes=[C.c_void_p,C.c_void_p,C.c_int64]
+    sf.sf_readf_short.restype=C.c_int64
+    n=sf.sf_readf_short(handle,buf,frames)
+    sf.sf_close(handle)
+    if n<=0:raise ValueError(event)
+    b=bytes(buf)[:n*info.channels*2]
+    if info.channels==1:b=audioop.tostereo(b,2,1,1)
+    if info.rate!=48000:b=audioop.ratecv(b,2,2,info.rate,48000,None)[0]
+    if event not in ('boot','off'):
+        peak={'key':3400,'tap':2400,'volume':5600}.get(event,11600)
+        b=audioop.mul(b,2,min(3,peak/max(1,audioop.max(b,2))))
+    return b
+if __name__=='__main__':
+    event=sys.argv[1]
+    if '--check' not in sys.argv and (Path.home()/'.config/gs-silent').exists():sys.exit()
+    signal.alarm(15 if event=='boot' else 6)
+    b=decode(event)
+    power=event in ('boot','off')
+    if power:
+        limit=17000 if Path('/sys/class/switch/h2w/state').read_text().strip()=='0' else 4500
+        b=audioop.mul(b,2,min(2,limit/max(1,audioop.max(b,2))))
+        b=bytes(38400)+b+bytes(38400)
+    if '--check' in sys.argv:
+        print(event,len(b),audioop.max(b,2));sys.exit()
+    if power:
+        for attempt in range(10 if event=='boot' else 2):
+            if Path('/run/gs-pcm.sock').is_socket():
+                r=subprocess.run(['/usr/local/bin/gs-pcm'],input=b,timeout=5)
+                if not r.returncode:sys.exit(0)
+            time.sleep(.45)
+        sys.exit(4)
+    import socket
+    with socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as sock:
+        sock.sendto(event.encode(),'/run/user/25002/effects.sock')

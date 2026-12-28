@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Устройства Bluetooth
+Icon=bluetooth
+Exec=/usr/local/bin/gs-bt --gui
+Categories=Settings;HardwareSettings;
+Terminal=false

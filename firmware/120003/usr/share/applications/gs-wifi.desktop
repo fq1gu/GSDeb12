@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Wi-Fi
+Comment=Поиск сетей поблизости и подключение
+Icon=network-wireless
+Exec=/usr/local/bin/gs-welcome --wifi
+Categories=Settings;Network;
+Terminal=false

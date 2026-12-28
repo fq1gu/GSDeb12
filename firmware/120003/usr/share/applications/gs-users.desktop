@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Пользователи
+Comment=Учётные записи, аватары и терминалы
+Icon=system-users
+Exec=/usr/local/bin/gs-welcome --users
+Categories=Settings;System;
+Terminal=false

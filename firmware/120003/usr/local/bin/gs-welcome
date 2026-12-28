@@ -1,0 +1,359 @@
+#!/usr/bin/python3 -I
+import os,subprocess,json,sys,gi,threading,socket,tempfile,time,hashlib,codecs
+from pathlib import Path
+gi.require_version('Gtk','3.0')
+gi.require_version('Gdk','3.0')
+from gi.repository import Gtk,Gdk,GLib
+home=Path.home()
+cfg=home/'.config'
+done=cfg/'gs-welcome-done'
+test='--test' in sys.argv
+single=1 if '--wifi' in sys.argv else 6 if '--users' in sys.argv else None
+if '--first' in sys.argv and done.exists():sys.exit()
+admin=['/usr/local/bin/sudo','-n','/usr/local/sbin/gs-config']
+state=json.loads(subprocess.check_output(admin+['status']))
+if test:state.setdefault('root',False)
+win=Gtk.Window(title='Первые шаги · GS700')
+if single:win.set_title('Wi-Fi' if single==1 else 'Пользователи')
+win.set_decorated(False)
+win.fullscreen()
+Gtk.Settings.get_default().set_property('gtk-enable-animations',True)
+css=Gtk.CssProvider()
+css.load_from_data(b"""
+label {font-size:17px;}
+button,entry {min-height:40px;font-size:16px;padding:4px 12px;}
+#muted {opacity:0.76;font-size:15px;}
+#brand {font-size:19px;font-weight:bold;}
+#message {color:@error_color;}
+checkbutton {padding:8px 0;}
+check {min-width:22px;min-height:22px;}
+progressbar progress,progressbar trough {min-height:5px;}
+""")
+Gtk.StyleContext.add_provider_for_screen(win.get_screen(),css,700)
+def box(vertical=True):return Gtk.Box(orientation=Gtk.Orientation.VERTICAL if vertical else Gtk.Orientation.HORIZONTAL,spacing=10)
+def put(b,w,expand=False):b.pack_start(w,expand,True,0);return w
+def label(b,t,muted=False):
+ l=put(b,Gtk.Label(label=t,xalign=0))
+ l.set_line_wrap(True);l.set_max_width_chars(47)
+ if muted:l.set_name('muted')
+ return l
+def button(b,t,f):
+ w=put(b,Gtk.Button(label=t),True);w.connect('clicked',lambda *_:f());return w
+def entry(b,name,pin=False):
+ e=put(b,Gtk.Entry());e.set_placeholder_text(name);e.set_visibility(False)
+ e.set_input_purpose(Gtk.InputPurpose.PIN if pin else Gtk.InputPurpose.PASSWORD)
+ e.set_max_length(12 if pin else 100)
+ e.connect('focus-in-event',lambda *_:GLib.timeout_add(260,ensure_visible,e) and False)
+ return e
+def ensure_visible(e):
+ if e.has_focus():
+  adj=scroll.get_vadjustment()
+  pos=e.translate_coordinates(stack,0,0)
+  if pos:adj.clamp_page(pos[1]-8,pos[1]+e.get_allocated_height()+10)
+ return False
+def page(title):
+ b=box()
+ b.set_valign(Gtk.Align.CENTER)
+ pages.append(b);stack.add_named(b,str(len(pages)-1))
+ label(b,'').set_markup('<span size="26000" weight="bold">'+title+'</span>')
+ return b
+root=box();root.set_border_width(20);win.add(root)
+def width(*_):
+ inset=max(0,(win.get_screen().get_width()-680)//2)
+ root.set_margin_start(inset);root.set_margin_end(inset)
+width()
+win.get_screen().connect('size-changed',width)
+header=put(root,box(False))
+symbol=put(header,Gtk.Image.new_from_icon_name('preferences-system',Gtk.IconSize.DIALOG))
+symbol.set_pixel_size(36)
+brand=put(header,Gtk.Label(label='GS700   /   Debian',xalign=0),True)
+brand.set_name('brand')
+progress=label(header,'',True)
+meter=put(root,Gtk.ProgressBar())
+scroll=put(root,Gtk.ScrolledWindow(),True)
+scroll.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+pages=[];stack=Gtk.Stack()
+scroll.add(stack)
+stack.set_transition_duration(175)
+stack.set_interpolate_size(False)
+stack.set_homogeneous(False)
+b=page('Добро пожаловать')
+label(b,'Настроим сеть, экран и доступ к планшету. Все шаги можно пройти позже через меню «Первые шаги GS700».')
+label(b,'Для ввода нажмите на поле. Раскладка RU / EN переключается внизу клавиатуры. Центр управления открывается сверху.',True)
+label(b,'Часовой пояс',True)
+zone=put(b,Gtk.ComboBoxText())
+localzone=Path('/etc/timezone').read_text().strip()
+zones={line.split()[2] for line in Path('/usr/share/zoneinfo/zone.tab').read_text().splitlines() if line and not line.startswith('#')}
+zones.add('UTC')
+for z in [localzone]+sorted(zones-{localzone}):zone.append(z,z.replace('_',' '))
+zone.set_active_id(localzone)
+b=page('Сети Wi-Fi')
+network=put(b,Gtk.ComboBoxText())
+network.set_hexpand(True)
+network.get_cells()[0].set_property('ellipsize',3)
+wifi_password=entry(b,'Пароль Wi-Fi')
+wifi_password.set_max_length(63)
+wifi_note=label(b,'Сеть можно выбрать сейчас или пропустить этот шаг.',True)
+row=put(b,box(False))
+rescan=button(row,'Найти сети',lambda:work(scan))
+join=button(row,'Подключиться',lambda:connect_wifi())
+label(b,'Подключение применяется сразу. Для скрытых сетей откройте дополнительные настройки.',True)
+button(b,'Дополнительные настройки Wi-Fi',lambda:subprocess.Popen(['/usr/sbin/wpa_gui','-i','wlan0','-p','/run/wpa_supplicant']))
+def request(command):
+ with tempfile.TemporaryDirectory() as d,socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM) as s:
+  s.settimeout(3)
+  s.bind(d+'/c')
+  s.connect('/run/wpa_supplicant/wlan0')
+  s.send(command.encode())
+  reply=s.recv(65535).decode(errors='replace').rstrip('\n')
+  if reply.startswith('FAIL') and reply!='FAIL-BUSY':raise OSError()
+  return reply
+def info():
+ return dict(x.split('=',1) for x in request('STATUS').splitlines() if '=' in x)
+def scan():
+ request('SCAN')
+ time.sleep(3)
+ current=info().get('bssid')
+ found={}
+ for line in request('SCAN_RESULTS').splitlines()[1:]:
+  parts=line.split('\t',4)
+  if len(parts)!=5 or not parts[4]:continue
+  mac,_,db,flags,text=parts
+  raw=codecs.escape_decode(text.encode())[0]
+  if not 1<=len(raw)<=32:continue
+  security='WPA' if 'PSK' in flags else ('Открытая' if flags in ('[ESS]','[WPS][ESS]') else 'Другая')
+  key=(raw,security)
+  found[key]=max(found.get(key,(False,-200)),(mac==current,int(db)))
+ return [(raw,sec,on,db) for (raw,sec),(on,db) in sorted(found.items(),key=lambda i:i[1],reverse=True)]
+def associate(raw,sec,password):
+ old=info().get('id')
+ new=request('ADD_NETWORK')
+ if not new.isdecimal():raise OSError()
+ try:
+  request('SET_NETWORK '+new+' ssid '+raw.hex())
+  if sec=='WPA':
+   key=hashlib.pbkdf2_hmac('sha1',password,raw,4096,32).hex()
+   request('SET_NETWORK '+new+' psk '+key)
+  else:request('SET_NETWORK '+new+' key_mgmt NONE')
+  request('SELECT_NETWORK '+new)
+  for _ in range(24):
+   time.sleep(.5)
+   now=info()
+   if now.get('id')==new and now.get('wpa_state')=='COMPLETED':
+    if old and old.isdecimal():request('ENABLE_NETWORK '+old)
+    request('SAVE_CONFIG')
+    return scan()
+  raise OSError()
+ except Exception:
+  request('REMOVE_NETWORK '+new)
+  if old and old.isdecimal():request('SELECT_NETWORK '+old)
+  raise
+choices=[]
+busy=False
+def selected(*_):
+ i=network.get_active()
+ valid=0<=i<len(choices)
+ join.set_sensitive(valid and not busy and not choices[i][2] and choices[i][1]!='Другая')
+ wifi_password.set_sensitive(join.get_sensitive() and choices[i][1]=='WPA')
+def complete(result):
+ global busy
+ busy=False
+ rescan.set_sensitive(True);network.set_sensitive(True)
+ if result is None:wifi_note.set_text('Не удалось выполнить запрос. Проверьте сеть и пароль.')
+ else:
+  network.remove_all();choices[:]=result
+  for raw,sec,on,db in choices:
+   title=''.join(c if c.isprintable() else ' ' for c in raw.decode(errors='replace'))
+   network.append_text(('✓  ' if on else '')+title+'   ·   '+sec+'   ·   '+str(db)+' дБм')
+  if choices:network.set_active(0)
+  wifi_note.set_text(('Подключено. ' if choices and choices[0][2] else '')+'Найдено сетей: '+str(len(choices)))
+ selected()
+ return False
+def work(fn,*args):
+ global busy
+ if busy:return
+ busy=True
+ for w in [network,rescan,join,wifi_password]:w.set_sensitive(False)
+ wifi_note.set_text('Поиск сетей…' if fn==scan else 'Подключение…')
+ def worker():
+  try:result=fn(*args)
+  except Exception:result=None
+  GLib.idle_add(complete,result)
+ threading.Thread(target=worker,daemon=fn==scan).start()
+def connect_wifi():
+ raw,sec,_,_=choices[network.get_active()]
+ password=wifi_password.get_text().encode()
+ if sec=='WPA' and not 8<=len(password)<=63:
+  wifi_note.set_text('Для WPA укажите пароль длиной 8–63 байта.');return
+ work(associate,raw,sec,password)
+network.connect('changed',lambda *_:(wifi_password.set_text(''),selected())[-1])
+selected()
+b=page('Экран и ориентация')
+label(b,'Разверните планшет в удобное положение. В настройках поворота можно откалибровать датчик.',True)
+row=put(b,box(False))
+button(row,'Поворот экрана',lambda:subprocess.Popen(['/usr/local/bin/gs-rotation']))
+label(b,'Выключать экран при бездействии',True)
+timer=put(b,Gtk.ComboBoxText())
+current=subprocess.check_output(['gs-timeout']).decode().strip()
+for n in dict.fromkeys(['15','30','60','120','300','0',current]):timer.append(n,n+' с' if n!='0' else 'Никогда')
+timer.set_active_id(current)
+b=page('Блокировка экрана')
+label(b,'Сейчас включён PIN.' if state['pin'] else 'Сейчас достаточно смахнуть экран вверх.',True)
+label(b,'Оставьте поля пустыми, чтобы ничего не менять. PIN защищает экран, но не шифрует карту.')
+pin=entry(b,'Новый PIN · 6–12 цифр',True)
+pin2=entry(b,'Повторите PIN',True)
+remove=put(b,Gtk.CheckButton(label='Отключить PIN и оставить смахивание'))
+remove.set_sensitive(state['pin'])
+b=page('Удалённый доступ')
+ssh=put(b,Gtk.CheckButton(label='Включить SSH в локальной сети Wi-Fi'))
+ssh.set_active(state['ssh'])
+label(b,'Отдельный пользователь gsremote без sudo. Порт 2222. Вход root и проброс портов запрещены.',True)
+pw=entry(b,'Пароль SSH · от 12 символов')
+pw2=entry(b,'Повторите пароль SSH')
+def toggle(*_):
+ for e in [pw,pw2]:e.set_sensitive(ssh.get_active())
+toggle();ssh.connect('toggled',toggle)
+label(b,'Не включайте SSH в чужой сети.',True)
+b=page('Права администратора')
+su=put(b,Gtk.CheckButton(label='Разрешить полный доступ root через sudo'))
+su.set_active(state['root'])
+label(b,'При включении приложения и терминал смогут менять систему без запроса пароля. Отключение ограничит новые команды sudo. USB и SSH настраиваются отдельно.',True)
+code1=entry(b,'Новый пароль администратора · от 10 знаков' if state['root'] else 'Пароль администратора')
+code2=entry(b,'Повторите пароль')
+rights_note=label(b,'',True)
+def rights(*_):
+ changed=su.get_active()!=state['root']
+ code1.set_visible(changed);code2.set_visible(changed and state['root'])
+ rights_note.set_text(('Сохраните пароль для возврата root.' if state['root'] else 'Для возврата root введите пароль.') if changed else 'Текущие права сохранятся.')
+su.connect('toggled',rights)
+b=page('Пользователи')
+label(b,'Для смены рабочего стола заблокируйте экран и нажмите «Пользователи». Для входа нужен пароль профиля. Задайте PIN владельца, чтобы закрыть доступ по свайпу.',True)
+people_box=put(b,box())
+def avatar_image(face):
+ return Gtk.Image.new_from_file('/usr/share/icons/Adwaita/48x48/legacy/face-'+face+'.png')
+def list_people():
+ for child in people_box.get_children():child.destroy()
+ for login,display,face in state.get('people',[]):
+  line=put(people_box,box(False))
+  put(line,avatar_image(face))
+  label(line,display+'  ·  '+login)
+  if state['root']:
+   button(line,'Терминал',lambda name=login:subprocess.Popen(['xfce4-terminal','--disable-server','--title',name,'-x','/usr/local/bin/sudo','-n','-i','-u',name]))
+ people_box.show_all()
+list_people()
+adduser=put(b,Gtk.CheckButton(label='Создать пользователя без прав root'))
+form=put(b,box())
+def field(placeholder,n):
+ e=entry(form,placeholder);e.set_visibility(True);e.set_input_purpose(Gtk.InputPurpose.FREE_FORM);e.set_max_length(n)
+ return e
+fullname=field('Имя на экране',36)
+login_name=field('Логин · латинские буквы a–z, цифры и _',24)
+faces=put(form,box(False));faces.set_homogeneous(True)
+avatar_buttons=[]
+for face in ('smile','cool','angel','glasses','wink','monkey'):
+ rb=Gtk.RadioButton.new_from_widget(avatar_buttons[0][0] if avatar_buttons else None)
+ rb.set_mode(False);rb.set_image(avatar_image(face));rb.set_always_show_image(True)
+ put(faces,rb,True);avatar_buttons.append((rb,face))
+avatar_buttons[0][0].set_active(True)
+pass1=entry(form,'Пароль пользователя · от 8 знаков')
+pass2=entry(form,'Повторите пароль')
+admin_entry=entry(form,'Пароль администратора') if not state['root'] else None
+create=button(form,'Создать сейчас',lambda:create_user())
+label(form,'Аккаунт создаётся сразу. Для другого пользователя заполните форму заново.',True)
+def person_form(*_):
+ form.set_visible(adduser.get_active())
+ if form.get_visible():fullname.grab_focus()
+adduser.connect('toggled',person_form)
+def create_user():
+ if test:return
+ if pass1.get_text()!=pass2.get_text() or len(pass1.get_text())<8:
+  msg.set_text('Введите одинаковые пароли от 8 знаков.');return
+ face=next(f for rb,f in avatar_buttons if rb.get_active())
+ data=dict(action='create-person',login=login_name.get_text().strip(),name=fullname.get_text(),avatar=face,passphrase=pass1.get_text(),admin_code=admin_entry.get_text() if admin_entry else '')
+ create.set_sensitive(False)
+ result=subprocess.run(admin+['apply'],input=json.dumps(data),text=True,capture_output=True)
+ create.set_sensitive(True)
+ if result.returncode:
+  msg.set_text(result.stdout.strip() or 'Не удалось создать пользователя.');return
+ for e in (fullname,login_name,pass1,pass2,admin_entry):
+  if e:e.set_text('')
+ state.update(json.loads(subprocess.check_output(admin+['status'])))
+ list_people();adduser.set_active(False);msg.set_text('')
+ scroll.get_vadjustment().set_value(0)
+b=page('Проверьте настройки')
+summary=label(b,'')
+label(b,'Вернуться к мастеру можно через меню приложений → Первые шаги GS700.',True)
+msg=label(root,'',True)
+msg.set_name('message')
+msg.set_no_show_all(True)
+msg.connect('notify::label',lambda w,*_:w.set_visible(bool(w.get_text())))
+put(root,Gtk.Separator())
+nav=put(root,box(False))
+nav.set_homogeneous(True)
+idx=0
+def show(i):
+ global idx
+ if not 0<=i<len(pages):return
+ stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT if i>idx else Gtk.StackTransitionType.SLIDE_RIGHT)
+ idx=i;stack.set_visible_child_name(str(i))
+ scroll.get_vadjustment().set_value(0)
+ progress.set_text(f'Шаг {i+1} из {len(pages)}')
+ meter.set_fraction((i+1)/len(pages))
+ symbol.set_from_icon_name(['preferences-system','network-wireless','video-display','system-lock-screen','network-server','security-high','system-users','emblem-default'][i],Gtk.IconSize.DIALOG)
+ back.set_sensitive(i>0);forward.set_label('Применить' if i==7 else 'Далее')
+ if i==6:person_form()
+ if single:
+  meter.hide();progress.hide();back.hide();later.hide();forward.set_label('Закрыть')
+  brand.set_text('Настройки   /   GS700')
+ if i==1 and not choices and not test:work(scan)
+ rights()
+ msg.set_text('')
+ if i==7:
+  active=bool(pin.get_text()) or (state['pin'] and not remove.get_active())
+  status=json.loads(subprocess.check_output(admin+['status']))
+  host=status['ip'] or 'адрес-планшета'
+  summary.set_text('Экран   ·   '+timer.get_active_text()+'\n\nРазблокировка   ·   '+('PIN' if active else 'Смахивание')+'\n\nSSH   ·   '+('ssh -p 2222 gsremote@'+host if ssh.get_active() else 'Выключен'))
+  summary.set_text(zone.get_active_text()+'   ·   Wi-Fi '+('подключён' if status['ip'] else 'без адреса')+'\n\n'+summary.get_text()+'\n\nRoot через sudo   ·   '+('Включён' if su.get_active() else 'Отключён'))
+def advance():
+ if single:win.destroy();return
+ if idx==6 and adduser.get_active():
+  msg.set_text('Нажмите «Создать сейчас» или снимите флажок.');return
+ code=pin.get_text();password=pw.get_text() if ssh.get_active() else ''
+ if idx==3 and (code!=pin2.get_text() or code and (remove.get_active() or not code.isascii() or not code.isdigit() or len(code)<6)):
+  msg.set_text('Укажите одинаковые PIN от 6 цифр или очистите поля.');return
+ if idx==4 and ssh.get_active() and (password!=pw2.get_text() or (password or not state['ssh']) and (len(password)<12 or ':' in password)):
+  msg.set_text('Пароли должны совпадать. Минимум 12 знаков без двоеточия.');return
+ if idx==5 and su.get_active()!=state['root'] and (len(code1.get_text())<10 or state['root'] and code1.get_text()!=code2.get_text()):
+  msg.set_text('Проверьте пароль администратора. Минимум 10 знаков.');return
+ if idx<7:show(idx+1);return
+ if test:return
+ result=subprocess.run(admin+['apply'],input=json.dumps(dict(pin=code,remove_pin=remove.get_active(),ssh=ssh.get_active(),password=password,zone=zone.get_active_id(),root=su.get_active(),admin_code=code1.get_text())),text=True,capture_output=True)
+ if result.returncode:msg.set_text(result.stdout.strip() or 'Ошибка применения настроек');return
+ subprocess.run(['gs-timeout',timer.get_active_id()],check=True)
+ done.touch();win.destroy()
+def skip():
+ if not test:done.touch()
+ win.destroy()
+back=button(nav,'Назад',lambda:show(idx-1))
+later=button(nav,'Позже',skip)
+forward=button(nav,'Далее',advance);forward.get_style_context().add_class('suggested-action')
+def reserve():
+ editing=Path('/run/user/25002/gs-keyboard-open').exists()
+ compact=editing and win.get_screen().get_height()<=750
+ if (editing,compact)!=getattr(reserve,'last',None):
+  reserve.last=(editing,compact)
+  root.set_margin_bottom(242 if editing else 0)
+  root.set_border_width(10 if compact else 20)
+  root.set_spacing(5 if compact else 10)
+  header.set_visible(not compact)
+  focus=win.get_focus()
+  if isinstance(focus,Gtk.Entry):GLib.timeout_add(80,ensure_visible,focus)
+ return True
+win.connect('destroy',Gtk.main_quit)
+if test:
+ show(0)
+ for i in range(len(pages)-1):advance()
+ assert idx==7
+ print('wizard OK',summary.get_text().splitlines()[-1])
+else:
+ win.show_all();show(single or 0);GLib.timeout_add(120,reserve);Gtk.main()

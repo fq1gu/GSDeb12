@@ -1,0 +1,22 @@
+#!/bin/bash
+set -eu
+/usr/local/sbin/gs-admin || echo "sudo unavailable" >&2
+if [ -s /etc/gsdeb/usb-host.hex ]; then
+ /usr/bin/python3 -I -u /usr/local/bin/gs-usb.py </dev/null >/run/gs-usb.log 2>&1 &
+fi
+/usr/local/sbin/gs-config boot || echo "GS settings unavailable" >&2
+/usr/bin/dbus-daemon --system --fork || true
+if [ ! -e /dev/__properties__ ];then
+ /usr/bin/python3 -I -c 'import struct,os
+with open("/dev/__properties__","xb") as f:
+ f.write(struct.pack("<4I",20,0,0x504f5250,0xfc6ed0ab))
+ f.truncate(131072)
+os.chmod("/dev/__properties__",0o444)' || echo 'MTK property area unavailable' >&2
+fi
+if /usr/bin/python3 /opt/gs-hal/hal-nodes.py >/run/gs-nodes.log 2>&1 && [ -c /dev/devmap ];then
+ /usr/bin/setpriv --reuid=65533 --regid=29001 --clear-groups env LD_LIBRARY_PATH=/opt/gs-hal/lib:/system/lib /opt/gs-hal/drvbd </dev/null >/run/driver.log 2>&1 &
+fi
+if [ -x /usr/local/sbin/gs-gpu-init ]; then /usr/local/sbin/gs-gpu-init >/run/gs-gpu.log 2>&1 || true; fi
+/usr/local/bin/gs-pcm server </dev/null >/run/gs-pcm.log 2>&1 &
+/usr/local/bin/gs-front server </dev/null >/run/gs-front.log 2>&1 &
+exec /bin/su -s /bin/bash alpine -c /usr/local/bin/xfce-gs

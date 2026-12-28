@@ -1,0 +1,17 @@
+#!/usr/bin/python3 -I
+import argparse,socket,wave,os
+parser=argparse.ArgumentParser(description='GS700 • запись WAV 48 кГц')
+parser.add_argument('file')
+parser.add_argument('seconds',type=int,nargs='?',default=10)
+args=parser.parse_args()
+if not 1<=args.seconds<=300:parser.error('1–300 секунд')
+os.umask(0o077)
+with socket.socket(socket.AF_UNIX) as s:
+ s.settimeout(8)
+ s.connect('/run/gs-mic.sock')
+ with open(args.file,'xb') as f,wave.open(f,'wb') as w,s.makefile('rb') as src:
+  w.setparams((2,2,48000,0,'NONE','NONE'))
+  for _ in range(args.seconds*10):
+   block=src.read(19200)
+   if len(block)!=19200:raise IOError('Нет данных микрофона')
+   w.writeframesraw(block)

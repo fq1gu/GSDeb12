@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Первые шаги GS700
+Icon=preferences-system
+Exec=/usr/local/bin/gs-welcome
+Categories=Settings;HardwareSettings;
+Terminal=false

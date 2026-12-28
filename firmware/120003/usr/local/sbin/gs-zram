@@ -1,0 +1,20 @@
+#!/usr/bin/python3 -I
+import ctypes,os,stat,subprocess
+from pathlib import Path
+
+block=Path('/sys/block/zram0')
+if not block.is_dir() or int((block/'disksize').read_text()) or int((block/'initstate').read_text()):
+    raise SystemExit(0)
+dev=Path('/dev/zram0')
+device=os.makedev(*map(int,(block/'dev').read_text().split(':')))
+if not dev.exists():os.mknod(dev,stat.S_IFBLK|0o600,device)
+st=dev.lstat()
+if not stat.S_ISBLK(st.st_mode) or st.st_rdev!=device:raise RuntimeError('unexpected device')
+(block/'disksize').write_text(str(512*1024*1024))
+try:
+    subprocess.run(['/usr/sbin/mkswap',str(dev)],check=True)
+    if ctypes.CDLL(None,use_errno=True).swapon(bytes(dev),0):
+        raise OSError(ctypes.get_errno(),'swapon zram')
+except Exception:
+    (block/'reset').write_text('1')
+    raise

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Звук
+Icon=audio-volume-high
+Exec=/usr/local/bin/gs-volume --gui
+Categories=Settings;HardwareSettings;
+Terminal=false

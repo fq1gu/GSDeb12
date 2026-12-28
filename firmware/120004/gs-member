@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+umask 077
+mkdir -p "$HOME/.config/xfce4/xfconf/xfce-perchannel-xml" "$HOME/Desktop"
+panel="$HOME/.config/xfce4/xfconf/xfce-perchannel-xml/xfce4-panel.xml"
+if [ ! -f "$panel" ]; then
+ cp /etc/xdg/xfce4/panel/default.xml "$panel"
+fi
+xfwm4 --compositor=off >/dev/null 2>&1 &
+wm=$!
+xfsettingsd --no-daemon >/dev/null 2>&1 &
+xfdesktop >/dev/null 2>&1 &
+xfce4-panel >/dev/null 2>&1 &
+/usr/bin/python3 -I /usr/local/bin/gs-shell.py --member >/dev/null 2>&1 &
+echo GS_MEMBER_READY
+wait "$wm"

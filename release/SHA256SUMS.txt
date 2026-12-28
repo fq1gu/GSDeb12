@@ -1,0 +1,3 @@
+afeeb6db06839eeb0fbbb04f250dd9bcbedfe879d0c6549be0d08a57b97bcad7  GS700-USB-OTA-120004-PC.zip
+c0c033be5d0e395ee5c12e1c9667cb41bff538325b46dc45766055e31aedffe3  GSDeb12-120004.zip
+f059d538c68aa9bea5cb3a27bac2ccf05b606b4f76c17c811f26b31d76ce317e  latest.json

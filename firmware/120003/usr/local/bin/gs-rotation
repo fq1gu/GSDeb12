@@ -1,0 +1,68 @@
+#!/usr/bin/python3
+from ctypes import CDLL,CFUNCTYPE,c_void_p
+from shutil import which
+from pathlib import Path
+gtk=CDLL('libgtk-3.so.0')
+def call(name,*args):
+ f=getattr(gtk,name)
+ f.restype=c_void_p
+ return c_void_p(f(*(x.encode() if isinstance(x,str) else x for x in args)))
+callbacks=[]
+def connect(widget,event,action):
+ fn=CFUNCTYPE(None,c_void_p,c_void_p)(lambda *_:action())
+ callbacks.append(fn)
+ call('g_signal_connect_data',widget,event,fn,None,None,0)
+call('gtk_init',None,None)
+w=call('gtk_window_new',0)
+call('gtk_window_set_title',w,'Поворот экрана')
+call('gtk_window_set_position',w,1)
+call('gtk_container_set_border_width',w,14)
+grid=call('gtk_grid_new')
+call('gtk_grid_set_row_spacing',grid,8)
+call('gtk_grid_set_column_spacing',grid,8)
+call('gtk_container_add',w,grid)
+path=Path('/run/gs-settings/gs-rotation')
+state=Path.home()/'.run/rotation'
+setting=path.with_name('gs-calibrated')
+def calibrate():
+ import struct
+ try:
+  raw=Path('/sys/bus/platform/drivers/gsensor/sensordata').read_text().split()
+  x,y,z=[struct.unpack('<i',struct.pack('<I',int(i,16)&0xffffffff))[0] for i in raw]
+  if abs(z)>8600 or max(abs(x),abs(y))<4800 or abs(abs(x)-abs(y))<1800:raise ValueError()
+  actual=int(state.read_text())
+  measured=(1 if x<0 else 3) if abs(x)>abs(y) else (0 if y>0 else 2)
+  offset=(actual-measured)%4
+  setting.with_suffix('.tmp').write_text(str(offset))
+  setting.with_suffix('.tmp').replace(setting)
+  path.with_suffix('.new').write_text('auto')
+  path.with_suffix('.new').replace(path)
+  call('gtk_main_quit')
+ except (ValueError,OSError):call('gtk_label_set_text',hint,'Поставьте на ребро и повторите')
+try:current=path.read_text().strip()
+except OSError:current='auto'
+if setting.exists():current='cal'
+def choose(v):
+ if v=='cal':return calibrate()
+ setting.unlink(missing_ok=True)
+ if v=='lock':v=state.read_text().strip()
+ if v not in ('auto','0','1','2','3'):return
+ tmp=path.with_suffix('.new')
+ tmp.write_text(v)
+ tmp.replace(path)
+ call('gtk_main_quit')
+items=[('Авто · заводские оси','auto'),('Закрепить сейчас','lock'),('Альбомная 0°','0'),('Альбомная 180°','2'),('Портретная 90°','1'),('Портретная 270°','3')]
+for i,(label,v) in enumerate(items):
+ btn=call('gtk_button_new_with_label',('✓  ' if current==v else '')+label)
+ call('gtk_widget_set_size_request',btn,208,70)
+ call('gtk_grid_attach',grid,btn,i%2,i//2,1,1)
+ connect(btn,'clicked',lambda code=v:choose(code))
+hint=call('gtk_label_new','Выберите правильный поворот, поставьте планшет на ребро.')
+call('gtk_grid_attach',grid,hint,0,3,2,1)
+cal=call('gtk_button_new_with_label',('✓  ' if current=='cal' else '')+'Калибровать и включить автоповорот')
+call('gtk_widget_set_size_request',cal,408,60)
+call('gtk_grid_attach',grid,cal,0,4,2,1)
+connect(cal,'clicked',calibrate)
+connect(w,'destroy',lambda:call('gtk_main_quit'))
+call('gtk_widget_show_all',w)
+call('gtk_main')

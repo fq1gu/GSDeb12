@@ -1,0 +1,10 @@
+#!/usr/bin/python3
+import os,signal,sys,subprocess
+from pathlib import Path
+keyboard=sys.argv[1]=='keyboard'
+try:
+ pid=int((Path('/run/user/25002/gs-shell.pid')).read_text())
+ assert pid>1 and b'/usr/local/bin/gs-shell.py' in Path(f'/proc/{pid}/cmdline').read_bytes().split(bytes(1))
+ os.kill(pid,signal.SIGUSR2 if keyboard else signal.SIGUSR1)
+except (AssertionError,OSError,ValueError):
+ subprocess.Popen(['matchbox-keyboard','ru'] if keyboard else ['gs_panel.py'])

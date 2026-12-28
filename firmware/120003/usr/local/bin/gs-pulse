@@ -1,0 +1,62 @@
+#!/usr/bin/python3 -I
+import os,fcntl,stat,time,select,subprocess
+from pathlib import Path
+os.umask(0o077)
+folder=Path('/run/user/25002')
+lock=open(folder/'gs-pulse.lock','a')
+fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+fifo=folder/'audio.pipe'
+if not fifo.exists():os.mkfifo(fifo,0o600)
+assert stat.S_ISFIFO(fifo.lstat().st_mode)
+fd=os.open(fifo,os.O_RDWR|os.O_NONBLOCK)
+try:fcntl.fcntl(fd,fcntl.F_SETPIPE_SZ,16384)
+except OSError:pass
+subprocess.run(['pulseaudio','--start','--exit-idle-time=-1'])
+if not (folder/'gs-started').exists():
+ (folder/'gs-started').touch()
+ subprocess.Popen(['/usr/local/bin/gs-chime','boot'])
+import socket,runpy
+chimes=runpy.run_path('/usr/local/bin/gs-chime')
+audioop=chimes['audioop']
+samples={}
+for name in chimes['events']:
+ if name in ('boot','off'):continue
+ try:samples[name]=chimes['decode'](name)
+ except Exception:print('missing sound',name,flush=True)
+sock=socket.socket(socket.AF_UNIX,socket.SOCK_DGRAM)
+addr=folder/'effects.sock'
+addr.unlink(missing_ok=True)
+sock.bind(str(addr));sock.setblocking(False)
+silent=Path.home()/'.config/gs-silent'
+print('effects ready',len(samples),flush=True)
+player=None
+target=last=0
+recent={}
+effect=b''
+while True:
+ ready=select.select([fd,sock],[],[],0 if effect else .08)[0]
+ now=time.monotonic()
+ if sock in ready:
+  event=sock.recv(32).decode('ascii','ignore')
+  if event in samples and now-recent.get(event,-1)>(.07 if event in ('key','tap') else .24) and not silent.exists():
+   recent[event]=now
+   if event not in ('key','tap') or len(effect)<21000:
+    effect=(bytes(19200) if not player else b'')+samples[event]+bytes(11520)
+ if fd in ready or effect:
+  b=os.read(fd,4096) if fd in ready else bytes(4096)
+  if effect:
+   b=audioop.add(b,effect[:len(b)].ljust(len(b),b'\0'),2)
+   effect=effect[len(b):]
+  target=max(now-.05,target)+len(b)/192000
+  if effect or b.strip(b'\0'):
+   last=now
+   if player is None:player=subprocess.Popen(['/usr/local/bin/gs-pcm'],stdin=subprocess.PIPE,bufsize=0)
+  if player:
+   try:player.stdin.write(b)
+   except BrokenPipeError:player.wait();player=None;effect=b''
+  time.sleep(max(0,target-time.monotonic()))
+ if player and time.monotonic()-last>.6:
+  player.stdin.close()
+  code=player.wait()
+  if code:print('audio exit',code,flush=True)
+  player=None

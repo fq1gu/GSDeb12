@@ -1,0 +1,3 @@
+﻿GSDeb 12 • 120003
+Лицензия MIT в файле LICENSE относится к собственному коду установщика. Сторонние программы, драйверы, образы разделов и компоненты Debian сохраняют собственные условия использования. Список пакетов Debian приведён в PACKAGES.tsv. После загрузки системы условия для каждого пакета доступны в /usr/share/doc/<пакет>/copyright при наличии файла.
+The MIT license covers the original installer code. Third-party binaries, drivers, firmware and Debian packages retain their respective licenses. See PACKAGES.tsv for the package list.

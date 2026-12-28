@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+cd /opt/gs-gpu
+exec /usr/bin/timeout 12 /usr/bin/setpriv --reuid=65534 --regid=29000 --clear-groups /usr/bin/env -i LD_LIBRARY_PATH=/opt/gs-gpu/egl:/opt/gs-gpu:/opt/gs-hal/lib:/system/lib /opt/gs-gpu/probe

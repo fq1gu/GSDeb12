@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+[ -x /opt/gs-gpu/probe ] || exit 0
+[ -d /system/lib/egl ] && [ -d /system/lib/hw ] || exit 0
+dev=$(cat /sys/class/misc/mali/dev)
+[ "$dev" = "10:41" ] || exit 1
+if [ ! -e /dev/mali ]; then
+ mknod -m 660 /dev/mali c 10 41
+ chgrp 29000 /dev/mali
+fi
+[ "$(stat -c '%t:%T' /dev/mali)" = a:29 ]

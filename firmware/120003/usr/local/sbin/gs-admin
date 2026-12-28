@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+test "$(stat -f -c %T /run)" = tmpfs
+test "$(stat -c %u:%g:%a /usr/bin/sudo)" = 0:0:4755
+install -d -o root -g root -m 755 /run/gs-admin
+install -o root -g root -m 4755 /usr/bin/sudo /run/gs-admin/sudo.new
+mv -f /run/gs-admin/sudo.new /run/gs-admin/sudo
+if [ -w /proc/sys/net/ipv4/ping_group_range ];then
+ echo '25002 25002' >/proc/sys/net/ipv4/ping_group_range || true
+fi

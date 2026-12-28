@@ -1,0 +1,110 @@
+#!/usr/bin/python3 -I
+import os,json,base64,hashlib,subprocess as sp,sys,time,tempfile,zipfile,io,shutil,fcntl
+from pathlib import Path
+host='vklegacy.duckdns.org'
+version=Path('/etc/gsdeb/build')
+def get(name,limit):
+ import http.client
+ c=http.client.HTTPSConnection(host,timeout=15)
+ try:
+  c.request('GET','/gs700/'+name);r=c.getresponse()
+  if r.status!=200:raise ValueError('HTTP '+str(r.status))
+  data=r.read(limit+1)
+  if len(data)>limit:raise ValueError('size')
+  return data
+ finally:c.close()
+def check():
+ obj=json.loads(get('latest.json',8192))
+ with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+  for key in ('data','sig'):Path(tmp,key).write_bytes(base64.b64decode(obj[key],validate=True))
+  sp.run(['/usr/bin/openssl','pkeyutl','-verify','-pubin','-inkey','/etc/gsdeb/ota.pub','-rawin','-in',tmp+'/data','-sigfile',tmp+'/sig'],check=True,stdout=sp.DEVNULL)
+  m=json.loads(Path(tmp,'data').read_bytes())
+ if (m['product'],m['model'],m['channel'])!=('GSDeb 12','GS700','stable') or type(m['build'])!=int or not 0<m['size']<=4194304:raise ValueError('manifest')
+ return m
+def notify(m):
+ from gi.repository import Gio,GLib
+ b=Gio.bus_get_sync(Gio.BusType.SESSION,None)
+ loop=GLib.MainLoop()
+ def clicked(conn,sender,path,iface,signal,args,*unused):
+  if args.unpack()==(nid,'default'):
+   sp.Popen(['/usr/local/bin/gsdeb-ota','--gui'])
+   loop.quit()
+ sub=b.signal_subscribe('org.freedesktop.Notifications','org.freedesktop.Notifications','ActionInvoked','/org/freedesktop/Notifications',None,0,clicked)
+ reply=b.call_sync('org.freedesktop.Notifications','/org/freedesktop/Notifications','org.freedesktop.Notifications','Notify',GLib.Variant('(susssasa{sv}i)',('GSDeb 12',0,'system-software-update','Доступно новое обновление',GLib.markup_escape_text(str(m['build'])+' · '+m['notes']),['default','Открыть'],{},12000)),None,0,5000,None)
+ nid=reply.unpack()[0]
+ GLib.timeout_add_seconds(16,loop.quit)
+ loop.run()
+ b.signal_unsubscribe(sub)
+def bundle(m):
+ data=get('GSDeb12-%d.zip'%m['build'],m['size'])
+ if len(data)!=m['size'] or hashlib.sha256(data).hexdigest()!=m['sha256']:raise ValueError('hash')
+ with zipfile.ZipFile(io.BytesIO(data)) as z:
+  files='gs-shell.py gs-login.py gs-welcome gs-power gs-volume gs-rotation gs-chime gs-member'.split()
+  if sorted(files)!=sorted(z.namelist()) or any(i.file_size>524288 for i in z.infolist()):raise ValueError('files')
+  return {n:z.read(n) for n in files}
+def apply(m):
+ if os.getuid()!=0:raise PermissionError('Запустите через sudo')
+ lock=open('/run/gsdeb-ota.lock','a');fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+ old=int(version.read_text())
+ if m['build']<=old:return
+ if int(Path('/sys/class/power_supply/battery/capacity').read_text())<20:sys.exit('Зарядите планшет минимум до 20%.')
+ files=bundle(m);dest=Path('/usr/local/bin')
+ backup=Path(tempfile.mkdtemp(prefix='gsdeb-'+str(old)+'-',dir='/root'))
+ shutil.copy2(version,backup/'build')
+ for n,data in files.items():
+  if data.startswith(b'#!/usr/bin/python') or n.endswith('.py'):compile(data,n,'exec')
+  else:sp.run(['/bin/sh','-n'],input=data,check=True)
+  shutil.copy2(dest/n,backup/n)
+ print('Backup',backup,flush=True)
+ def replace(p,data,mode):
+  t=p.with_name('.'+p.name+'.ota');t.write_bytes(data);t.chmod(mode);t.replace(p)
+ try:
+  for n,data in files.items():replace(dest/n,data,0o755)
+  replace(version,(str(m['build'])+'\n').encode(),0o644);os.sync()
+ except BaseException:
+  for n in files:replace(dest/n,(backup/n).read_bytes(),0o755)
+  replace(version,(backup/'build').read_bytes(),0o644);raise
+ print('Готово. Перезагрузите планшет.')
+def once(mode):
+ m=check();new=m['build']>int(version.read_text())
+ msg='Доступно новое обновление · '+str(m['build']) if new else 'Обновлений нет · '+version.read_text().strip()
+ print(msg,flush=True)
+ if mode=='--verify':print('Verified',len(bundle(m)))
+ elif mode=='--install':apply(m)
+ elif mode=='--watch' and new:
+  marker=Path('/run/user/25002/gsdeb-notified')
+  if not marker.exists() or marker.read_text()!=str(m['build']):
+   notify(m);marker.write_text(str(m['build']))
+ elif mode=='--gui':
+  if not new:dialog('Установлена сборка '+version.read_text().strip()+' · обновлений нет');return
+  if dialog(msg+'\n'+m['notes']+'\nСохраните работу. После установки перезагрузите планшет.',True):
+   res=sp.run(['/usr/local/bin/sudo','-n','/usr/local/bin/gsdeb-ota','--install'],capture_output=True,text=True)
+   if not res.returncode and int(version.read_text())==m['build']:dialog('Установлено · '+str(m['build'])+'\nПерезагрузите планшет через меню питания.')
+   elif '20%' in res.stderr:dialog('Зарядите планшет минимум до 20% и повторите установку.')
+   else:dialog('Не удалось установить обновление. Проверьте Wi-Fi и права sudo. Сборка '+version.read_text().strip())
+def dialog(msg,install=False):
+ import gi
+ gi.require_version('Gtk','3.0')
+ from gi.repository import Gtk
+ w=Gtk.MessageDialog(text='GSDeb 12',buttons=Gtk.ButtonsType.CLOSE);w.format_secondary_text(msg); 
+ if install:
+  button=w.add_button('Установить',Gtk.ResponseType.OK)
+  if int(Path('/sys/class/power_supply/battery/capacity').read_text())<20:
+   button.set_sensitive(False)
+   w.format_secondary_text(msg+'\n\nЗарядите планшет до 20% и снова откройте это окно.')
+ w.set_title('Обновления GSDeb 12')
+ w.set_keep_above(True);w.present()
+ result=w.run();w.destroy();return result==Gtk.ResponseType.OK
+mode=sys.argv[1] if len(sys.argv)>1 else '--check'
+if mode=='--watch':
+ time.sleep(5)
+ while True:
+  try:
+   once(mode);delay=1800
+  except Exception:delay=300
+  time.sleep(delay)
+else:
+ try:once(mode)
+ except Exception:
+  if mode=='--gui':dialog('Сервер недоступен или проверка подписи не пройдена.')
+  else:raise

@@ -1,0 +1,79 @@
+#!/usr/bin/python3 -I
+import os,socket,sys
+path='/run/gs-front.sock'
+if os.getuid()==0 and sys.argv[1:]==['server']:
+ import subprocess
+ os.chdir('/opt/gs-hal')
+ os.umask(0o177)
+ with socket.socket(socket.AF_UNIX) as s:
+  s.bind(path)
+  os.chown(path,25002,25002)
+  s.listen(1)
+  os.setgroups([])
+  os.setgid(29000)
+  os.setuid(65534)
+  while True:
+   c,_=s.accept()
+   with c:
+    c.settimeout(3)
+    try:
+     lens=c.recv(1)
+     if lens not in (b'0',b'1'):continue
+    except OSError:continue
+    c.settimeout(None)
+    import struct
+    c.setsockopt(socket.SOL_SOCKET,socket.SO_SNDTIMEO,struct.pack('ll',2,0))
+    r=subprocess.run(['./probe-cam','camera','init',lens.decode(),'preview','live'],stdin=c,env={'LD_LIBRARY_PATH':'/opt/gs-hal/lib:/system/lib'})
+    print('worker',r.returncode,flush=True)
+import gi,threading
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk,GdkPixbuf,GLib
+rear='--rear' in sys.argv
+w=Gtk.Window(title=('Задняя' if rear else 'Передняя')+' камера GS700')
+b=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
+w.add(b)
+view=Gtk.Image()
+status=Gtk.Label(label='Запуск камеры…')
+close=Gtk.Button(label='Закрыть')
+close.set_size_request(-1,46)
+close.connect('clicked',lambda *_:w.destroy())
+controls=Gtk.Box(spacing=8)
+photo=Gtk.Button(label='Сохранить кадр')
+photo.set_sensitive(False)
+def save(*_):
+ from pathlib import Path
+ import datetime
+ folder=Path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or Path.home()/'Pictures')
+ try:
+  folder.mkdir(exist_ok=True,parents=True)
+  name=datetime.datetime.now().strftime('GS700-%Y%m%d-%H%M%S-%f.jpg')
+  view.get_pixbuf().savev(str(folder/name),'jpeg',['quality'],['94'])
+  w.set_title('Сохранено — '+name)
+ except (OSError,GLib.Error) as e:w.set_title(str(e))
+photo.connect('clicked',save)
+for item in (photo,close):controls.pack_start(item,True,True,0)
+for item in (view,status,controls):b.pack_start(item,False,False,0)
+def display(data):
+ pix=GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data),GdkPixbuf.Colorspace.RGB,False,8,640,480,1920)
+ view.set_from_pixbuf(pix if rear else pix.flip(True))
+ photo.set_sensitive(True)
+ status.hide()
+ return False
+def stream():
+ try:
+  with socket.socket(socket.AF_UNIX) as s:
+   s.settimeout(18)
+   s.connect(path)
+   s.sendall(b'0' if rear else b'1')
+   with s.makefile('rb') as src:
+    while True:
+     data=src.read(921600)
+     if len(data)!=921600:break
+     GLib.idle_add(display,data)
+ except OSError:pass
+ GLib.idle_add(status.set_text,'Предпросмотр остановлен. Откройте камеру повторно.')
+ GLib.idle_add(status.show)
+w.connect('destroy',Gtk.main_quit)
+w.show_all()
+threading.Thread(target=stream,daemon=True).start()
+Gtk.main()
